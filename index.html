@@ -81,10 +81,10 @@
     <button class="wide quiet" id="more-langs">Add or remove languages</button>
     <button class="wide quiet" id="install" hidden>Add to Home screen</button>
     <div id="options">
-      <label>Voice model<select id="opt-speech"><option value="base">Accurate</option><option value="tiny">Fast</option></select></label>
+      <label>Voice model<select id="opt-speech"><option value="whistle">Whistle (fast)</option><option value="base">Whisper (slower)</option></select></label>
       <label>Photo model<select id="opt-ocr"><option value="small">Accurate</option><option value="tiny">Fast</option></select></label>
       <label>Read spoken translations aloud<input type="checkbox" id="opt-speak"></label>
-      <div class="row"><span>Processor threads: <b id="threads"></b></span><button class="chip" id="tune">Find the fastest</button></div>
+      <div class="row" id="tune-row"><span>Processor threads: <b id="threads"></b></span><button class="chip" id="tune">Find the fastest</button></div>
       <p class="fine" id="about"></p>
     </div>
   </div>

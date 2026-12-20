@@ -5,7 +5,7 @@ Translation between English, Spanish and nine more languages that runs entirely 
 ## Install
 
 1. Open the site in Chrome on Wi-Fi.
-2. Tap **Download everything** (about 200 MB, once).
+2. Tap **Download everything** (about 140 MB, once).
 3. Tap **Add to Home screen** in Settings, then **Install**.
 
 To read translations aloud offline, Android needs the voice for that language: Settings > search "text-to-speech" > Google engine > Install voice data.
@@ -17,7 +17,8 @@ Everything uses WebAssembly on the CPU. These models are 8-bit or small, which s
 | Job | Model | Licence |
 | --- | --- | --- |
 | Translation | Mozilla Firefox Translations (base-memory), Bergamot engine | MPL 2.0 |
-| Voice | OpenAI Whisper base or tiny, 8-bit ONNX | MIT (model), Apache 2.0 (conversion) |
+| Voice | Cactus Whistle (English, Spanish, French, German, Italian) | Apache 2.0 |
+| Voice, other languages | OpenAI Whisper base, 8-bit ONNX | MIT (model), Apache 2.0 (conversion) |
 | Photos | PaddleOCR PP-OCRv6 small or tiny | Apache 2.0 |
 | Runtime | ONNX Runtime Web | MIT |
 | Typeface | Atkinson Hyperlegible Next | OFL 1.1 |

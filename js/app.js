@@ -9,14 +9,14 @@ const langs = catalog.languages;
 
 // ---------- Settings ----------
 const defaults = {
-  from: 'en', to: 'es', speech: 'base', ocr: 'small', speak: true,
+  from: 'en', to: 'es', voice: 'whistle', ocr: 'small', speak: true,
   threads: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)), tuned: false,
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('ot-settings')) || {}; } catch { /* first run */ }
 const S = { ...defaults, ...saved };
 if (!langs[S.from] || !langs[S.to] || S.from === S.to) Object.assign(S, { from: 'en', to: 'es' });
-if (!catalog.speech[S.speech]) S.speech = defaults.speech;
+if (!catalog.speech[S.voice]) S.voice = defaults.voice;
 if (!catalog.ocr[S.ocr]) S.ocr = defaults.ocr;
 const save = () => { try { localStorage.setItem('ot-settings', JSON.stringify(S)); } catch { /* private mode */ } };
 
@@ -37,8 +37,14 @@ function toast(msg, action, run) {
 }
 
 // ---------- Packs ----------
+/** Whistle is quick but knows seven languages; Whisper covers the rest. */
+const whistles = (l) => catalog.speech.whistle.languages.includes(l);
+const wanted = (l) => (S.voice === 'whistle' && whistles(l) ? 'whistle' : 'base');
+const engineFiles = (name) => [...(name === 'base' ? [catalog.runtime] : []), ...Object.values(catalog.speech[name].files)];
+/** The engine to use for a language: the wanted one, or whichever is on the phone. */
+const usable = (l) => [wanted(l), 'base', 'whistle'].find((n) => have[`engine:${n}`] && (n === 'base' || whistles(l)));
 const packs = {
-  voice: { name: () => 'Voice', about: () => 'Speak instead of typing', files: () => [catalog.runtime, ...Object.values(catalog.speech[S.speech].files)] },
+  voice: { name: () => 'Voice', about: () => 'Speak instead of typing', files: () => [S.from, S.to].flatMap((l) => engineFiles(wanted(l))) },
   photo: { name: () => 'Photos', about: () => 'Signs, menus and notices', files: () => [catalog.runtime, ...Object.values(catalog.ocr[S.ocr])] },
 };
 for (const [code, l] of Object.entries(langs)) {
@@ -61,10 +67,11 @@ let downloading = null, progress = null; // progress: { pack, bar }
 
 async function checkPacks() {
   await Promise.all(Object.entries(packs).map(async ([k, p]) => { have[k] = await hasFiles(p.files()); }));
+  for (const n of ['base', 'whistle']) have[`engine:${n}`] = await hasFiles(engineFiles(n));
   have.text = [S.from, S.to].every((l) => l === 'en' || have[l]);
   fillLanguages();
   $('photo-btn').classList.toggle('off', !have.photo);
-  for (const b of mics) b.el.classList.toggle('off', !have.voice);
+  for (const b of mics) b.el.classList.toggle('off', !usable(b.lang));
 }
 
 async function missing(files) {
@@ -151,7 +158,7 @@ async function get(keys) {
   }
   downloading = progress = null;
   await drawPacks();
-  if (!problem && have.voice && !S.tuned) await tune();
+  if (!problem && have['engine:base'] && !S.tuned) await tune();
   lock?.release();
   const added = keys.filter(isLanguage).map((k) => langs[k].name);
   setStatus(problem || (essentials().every((k) => have[k]) && !added.length || keys.length > 1 ? 'All set. This app now works without a connection.'
@@ -273,20 +280,22 @@ $('say-target').onclick = () => say($('output').textContent, S.to);
 
 // ---------- Voice ----------
 let speech = null, recording = null, busy = false;
-function speechEngine() {
+function speechEngine(name) {
+  if (speech && speech.name !== name) stopSpeech();
   return (speech ??= (() => {
-    const call = client(new Worker(new URL('speech-worker.js', import.meta.url), { type: 'module' }), (e) => {
+    const file = name === 'whistle' ? 'whistle-worker.js' : 'speech-worker.js';
+    const call = client(new Worker(new URL(file, import.meta.url), { type: 'module' }), (e) => {
       if (busy && e.event === 'partial') { $('input').value = e.text; fit(); }
     });
-    const ready = call('load', [catalog.speech[S.speech], catalog.runtime, S.threads]);
+    const ready = call('load', [catalog.speech[name], catalog.runtime, S.threads]);
     ready.catch(() => { speech = null; });
-    return { call, ready };
+    return { name, call, ready };
   })());
 }
 function stopSpeech() { speech?.call.terminate(); speech = null; }
 
 async function listen(mic) {
-  if (!have.voice) return openSettings();
+  if (!usable(mic.lang)) return openSettings();
   if (recording) { const same = recording.mic === mic; recording.stop(); if (same) return; }
   if (busy || recording) return;
   speechSynthesis?.cancel();
@@ -301,10 +310,17 @@ async function listen(mic) {
   $('input').value = ''; $('output').textContent = ''; typed++;
   fit();
   try {
-    const engine = speechEngine();
+    const engine = speechEngine(usable(mic.lang));
     engine.ready.catch(() => {});
+    const hear = (a) => engine.ready.then(() =>
+      engine.call('transcribe', [a, engine.name === 'whistle' ? mic.lang : L.whisper], [a.buffer]));
+    // Work starts at the first short pause. If that was the end, the answer is
+    // ready by the time the recording stops; if not, it is thrown away.
+    let early = null;
     const { audio, heard } = await new Promise((resolve, reject) => {
-      record({ onLevel: (v) => mic.el.style.setProperty('--level', v), onEnd: resolve }).then((r) => {
+      record({ onLevel: (v) => mic.el.style.setProperty('--level', v), onEnd: resolve,
+        onPause: (a) => { early = hear(a); early.then((t) => { if (recording && early) $('input').value = t; }, () => {}); },
+        onResume: () => { early = null; engine.call('cancel').catch(() => {}); } }).then((r) => {
         recording = { ...r, mic };
         mic.el.classList.add('live');
         label.textContent = L.listening; icon.setAttribute('href', '#i-stop');
@@ -315,8 +331,7 @@ async function listen(mic) {
     reset();
     if (!heard) { toast('No speech heard. Try again a little closer.'); return; }
     $('input').placeholder = '…';
-    await engine.ready;
-    const text = await engine.call('transcribe', [audio, L.whisper], [audio.buffer]);
+    const text = await (early || hear(audio));
     $('input').value = text;
     if (!text) { toast('No words recognised. Try again.'); return; }
     busy = false;
@@ -346,7 +361,7 @@ async function tune() {
     for (const n of [1, 2, 3, 4, 6].filter((n) => n <= max)) {
       setStatus(`Finding the fastest setup for this phone (${n} ${n > 1 ? 'threads' : 'thread'})…`);
       S.threads = n;
-      const e = speechEngine();
+      const e = speechEngine('base');
       await e.ready;
       const t = await e.call('benchmark');
       console.info(`threads ${n}: ${t.toFixed(2)} s`);
@@ -545,9 +560,9 @@ $('big-close').onclick = () => $('big').close();
 
 // ---------- Settings sheet ----------
 async function openSettings() {
-  $('opt-speech').value = S.speech; $('opt-ocr').value = S.ocr; $('opt-speak').checked = S.speak;
+  $('opt-speech').value = S.voice; $('tune-row').hidden = !have['engine:base']; $('opt-ocr').value = S.ocr; $('opt-speak').checked = S.speak;
   $('threads').textContent = S.threads;
-  $('about').textContent = 'Nothing you type, say or photograph leaves this phone. Translation by Mozilla, voice by OpenAI Whisper, photo reading by PaddleOCR.';
+  $('about').textContent = 'Nothing you type, say or photograph leaves this phone. Translation by Mozilla, voice by Cactus Whistle and OpenAI Whisper, photo reading by PaddleOCR.';
   const shell = (await caches.keys()).filter((k) => k.startsWith('ot-shell-')).map((k) => k.slice(9));
   $('about').textContent += ` Version ${shell[0] || 'online'}.`;
   if (!downloading && !busy) setStatus('');
@@ -569,13 +584,14 @@ $('settings-close').onclick = () => $('settings').close();
 $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').close(); };
 $('get-all').onclick = () => (downloading ? downloading.abort() : get(essentials()));
 $('opt-speak').onchange = (e) => { S.speak = e.target.checked; save(); };
-$('tune').onclick = () => (have.voice ? tune() : toast('Download Voice first'));
-for (const [id, key, group, stop] of [['opt-speech', 'speech', 'speech', stopSpeech], ['opt-ocr', 'ocr', 'ocr', stopOcr]])
+$('tune').onclick = tune;
+for (const [id, key, stop] of [['opt-speech', 'voice', stopSpeech], ['opt-ocr', 'ocr', stopOcr]])
   $(id).onchange = async (e) => {
     S[key] = e.target.value;
     save(); stop();
     setStatus('');
     await drawPacks();
+    $('tune-row').hidden = !have['engine:base'];
     if (!have[key === 'ocr' ? 'photo' : 'voice']) setStatus('That model needs a download.');
   };
 
@@ -612,5 +628,10 @@ JSON.stringify(catalog, (_, v) => { if (v?.sha256) everything.push(v); return v;
 prune(everything);
 await checkPacks();
 if (!have.text) openSettings();
-else run(['.'], S.from, S.to).catch((e) => console.error(e)); // warm up
+else {
+  run(['.'], S.from, S.to).catch((e) => console.error(e)); // warm up
+  if (usable(S.from) === 'whistle') speechEngine('whistle').ready.catch((e) => console.error(e));
+  if (usable(S.from) && !have.voice && navigator.onLine && S.voice === 'whistle' && whistles(S.from))
+    toast(`A faster voice model is available (${MB(size(await missing(packs.voice.files())))}).`, 'Download', () => { openSettings().then(() => get(['voice'])); });
+}
 document.documentElement.dataset.ready = '1';

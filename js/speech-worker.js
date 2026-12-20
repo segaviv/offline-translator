@@ -4,7 +4,7 @@ import { ort, setup, session } from './ort.js';
 import { RATE, logMel, detokenizer, quietCut, looping } from './whisper.js';
 
 const SOT = 50258, TRANSCRIBE = 50359, NO_TIMES = 50363, EOT = 50257;
-let enc, dec, text, model;
+let enc, dec, text, model, stopped = 0, latest = 0;
 
 async function load(m, runtime, threads) {
   model = m;
@@ -20,13 +20,15 @@ async function encode(audio, seconds) {
   return out.last_hidden_state;
 }
 
-async function decode(hidden, lang, maxTokens, onToken) {
+async function decode(hidden, lang, maxTokens, onToken, job = Infinity) {
   const past = {};
   for (const name of dec.inputNames)
     if (name.startsWith('past')) past[name] = new ort.Tensor('float32', new Float32Array(0), [1, model.heads, 0, 64]);
   const suppressed = model.suppress, out = [];
   let ids = [SOT, lang, TRANSCRIBE, NO_TIMES], cached = false;
   while (out.length < maxTokens) {
+    if (out.length % 4 === 3) await new Promise((r) => setTimeout(r)); // lets a cancel arrive
+    if (stopped >= job) return out;
     const res = await dec.run({
       input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
       encoder_hidden_states: hidden,
@@ -51,8 +53,8 @@ async function decode(hidden, lang, maxTokens, onToken) {
 }
 
 async function transcribe(audio, lang) {
-  const parts = [];
-  for (let at = 0; at < audio.length;) {
+  const parts = [], job = ++latest;
+  for (let at = 0; at < audio.length && stopped < job;) {
     const left = audio.length - at;
     const end = left <= 28 * RATE ? audio.length : Math.round(quietCut(audio, at + 18 * RATE, at + 28 * RATE));
     const clip = audio.subarray(at, end), secs = clip.length / RATE;
@@ -63,7 +65,7 @@ async function transcribe(audio, lang) {
     const window = Math.min(30, Math.max(10, Math.ceil(secs) + 2));
     const hidden = await encode(clip, window);
     const ids = await decode(hidden, lang, Math.ceil(20 + secs * 12), (t) =>
-      self.postMessage({ event: 'partial', text: [...parts, text(t)].join(' ') }));
+      self.postMessage({ event: 'partial', text: [...parts, text(t)].join(' ') }), job);
     parts.push(text(ids));
   }
   return parts.join(' ').trim();
@@ -78,4 +80,7 @@ async function benchmark() {
   return (performance.now() - t) / 1000;
 }
 
-serve({ load, transcribe, benchmark });
+/** Gives up on everything asked for so far. */
+function cancel() { stopped = latest; }
+
+serve({ load, transcribe, cancel, benchmark });
