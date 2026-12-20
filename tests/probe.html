@@ -1,9 +1,0 @@
-<!doctype html><meta charset="utf-8"><title>Probe</title><pre id="o">running</pre><script type="module">
-const o=document.getElementById('o'),log=(...a)=>o.textContent+='\n'+a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ');
-try{
-const root=await(await fetch('https://firefox.settings.services.mozilla.com/v1/')).json();const base=root.capabilities?.attachments?.base_url;log('base',base);
-for(const l of ['main-workspace/translations-models/aea15ce7-3431-4186-b922-29b3f5d687ee.spm','main-workspace/translations-models/f0f9326d-b77a-4c9f-92ac-2c9bc62e16bc.bin']){
- const q=await fetch(base+l),b=await q.arrayBuffer();log(q.status,b.byteLength,[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join(''),q.headers.get('content-type')||'',b.byteLength<2000?new TextDecoder().decode(b):'')}
-}catch(e){log('FAIL',String(e))}
-log('DONE');
-</script>

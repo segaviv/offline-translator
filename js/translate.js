@@ -4,9 +4,10 @@ import { readFile } from './files.js';
 /** Mozilla's Bergamot engine. Pairs without a direct model go through English. */
 export function translator(catalog) {
   let call, starting;
-  const loaded = new Set(); // oldest first
+  const loaded = new Set();
   const MAX_LOADED = 3; // the engine runs out of memory at about five
 
+  function stop() { call?.terminate(); call = starting = null; loaded.clear(); }
   async function start() {
     call = client(new Worker(new URL('../vendor/bergamot/translator-worker.js', import.meta.url)));
     await call('initialize', [{ cacheSize: 4096 }]);
@@ -24,13 +25,8 @@ export function translator(catalog) {
     await (starting ??= start().catch((e) => { starting = null; throw e; }));
     const route = catalog.translation.pairs[`${from}-${to}`] ? [[from, to]] : [[from, 'en'], ['en', to]];
     const wanted = route.map((r) => r.join('-')), extra = wanted.filter((p) => !loaded.has(p)).length;
-    for (const p of [...loaded]) {
-      if (loaded.size + extra <= MAX_LOADED) break;
-      if (wanted.includes(p)) continue;
-      const [f, t] = p.split('-');
-      await call('freeTranslationModel', [{ from: f, to: t }]);
-      loaded.delete(p);
-    }
+    // Freed models do not give all their memory back, so start afresh instead.
+    if (loaded.size + extra > MAX_LOADED) { stop(); await (starting = start()); }
     for (const p of wanted) await need(p);
     const models = route.map(([f, t]) => ({ from: f, to: t }));
     const out = await call('translate', [{ models, texts: texts.map((text) => ({ text, html: false })) }]);
@@ -41,7 +37,7 @@ export function translator(catalog) {
     // A crashed engine stays crashed, so start a fresh one and try once more.
     const job = queue.then(() => run(texts, from, to).catch((e) => {
       console.warn('Restarting the translation engine:', e.message);
-      call?.terminate(); call = starting = null; loaded.clear();
+      stop();
       return run(texts, from, to);
     }));
     queue = job.catch(() => {});
@@ -49,16 +45,20 @@ export function translator(catalog) {
   };
 }
 
-export function pairsFor(catalog, from, to) {
-  const p = catalog.translation.pairs;
-  return p[`${from}-${to}`] ? [`${from}-${to}`] : [`${from}-en`, `en-${to}`].filter((k) => p[k]);
-}
+const SCRIPTS = {
+  ru: /\p{Script=Cyrillic}/u, ar: /\p{Script=Arabic}/u, ko: /\p{Script=Hangul}/u,
+  ja: /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u, zh: /\p{Script=Han}/u,
+};
+const scriptOf = (lang, text) => !!SCRIPTS[lang]?.test(text) && !(lang === 'zh' && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text));
 
 /** Which of two languages a text is in, judged by its common words; null if unclear. */
 export function guess(text, a, b, languages) {
+  const x1 = scriptOf(a, text), y1 = scriptOf(b, text);
+  if (x1 !== y1) return x1 ? a : b;
+  if (x1 && y1) return null; // both use this script, and it is not Latin
   const words = text.toLowerCase().match(/\p{L}+/gu) || [];
   const score = (l) => words.filter((w) => languages[l].words?.includes(w)).length
-    + (l === 'es' ? words.filter((w) => /[ñáíóú¿]|ción$/.test(w)).length : 0);
+    + (l === 'es' ? words.filter((w) => /[ñ¿]|ción$/.test(w)).length : 0);
   const x = score(a), y = score(b);
   return x >= y * 2 && x > 0 ? a : y >= x * 2 && y > 0 ? b : null;
 }

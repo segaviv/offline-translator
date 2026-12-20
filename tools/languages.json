@@ -1,0 +1,207 @@
+{
+ "fr": {
+  "name": "French",
+  "native": "Français",
+  "speak": "Parlez",
+  "listening": "J’écoute",
+  "tts": "fr-FR",
+  "photo": [
+   "small",
+   "tiny"
+  ],
+  "words": [
+   "le",
+   "la",
+   "les",
+   "des",
+   "du",
+   "un",
+   "une",
+   "et",
+   "est",
+   "dans",
+   "pour",
+   "que",
+   "qui",
+   "pas",
+   "sur",
+   "avec",
+   "vous",
+   "nous",
+   "ce",
+   "cette",
+   "au",
+   "aux",
+   "sont",
+   "ouvert",
+   "fermé",
+   "sortie",
+   "interdit"
+  ]
+ },
+ "de": {
+  "name": "German",
+  "native": "Deutsch",
+  "speak": "Sprechen",
+  "listening": "Ich höre",
+  "tts": "de-DE",
+  "photo": [
+   "small",
+   "tiny"
+  ],
+  "words": [
+   "der",
+   "die",
+   "das",
+   "und",
+   "ist",
+   "nicht",
+   "ein",
+   "eine",
+   "mit",
+   "für",
+   "von",
+   "zu",
+   "den",
+   "dem",
+   "auf",
+   "im",
+   "sie",
+   "wir",
+   "bitte",
+   "kein",
+   "geöffnet",
+   "geschlossen",
+   "ausgang",
+   "verboten"
+  ]
+ },
+ "it": {
+  "name": "Italian",
+  "native": "Italiano",
+  "speak": "Parla",
+  "listening": "Ascolto",
+  "tts": "it-IT",
+  "photo": [
+   "small",
+   "tiny"
+  ],
+  "words": [
+   "il",
+   "lo",
+   "la",
+   "gli",
+   "le",
+   "di",
+   "del",
+   "della",
+   "che",
+   "è",
+   "un",
+   "una",
+   "per",
+   "con",
+   "non",
+   "sono",
+   "nel",
+   "alla",
+   "si",
+   "da",
+   "aperto",
+   "chiuso",
+   "uscita",
+   "vietato"
+  ]
+ },
+ "pt": {
+  "name": "Portuguese",
+  "native": "Português",
+  "speak": "Fale",
+  "listening": "Ouvindo",
+  "tts": "pt-BR",
+  "photo": [
+   "small",
+   "tiny"
+  ],
+  "words": [
+   "o",
+   "os",
+   "as",
+   "do",
+   "da",
+   "dos",
+   "das",
+   "que",
+   "é",
+   "um",
+   "uma",
+   "para",
+   "com",
+   "não",
+   "em",
+   "no",
+   "na",
+   "ao",
+   "se",
+   "por",
+   "você",
+   "aberto",
+   "fechado",
+   "saída",
+   "proibido"
+  ]
+ },
+ "ru": {
+  "name": "Russian",
+  "native": "Русский",
+  "speak": "Говорите",
+  "listening": "Слушаю",
+  "tts": "ru-RU",
+  "photo": [],
+  "words": [],
+  "checksums": {
+   "ru-en": "aa0efa194b3dbd2da129ba0b8db8ef139126cb0914e57072f62061294746f1e2"
+  }
+ },
+ "ar": {
+  "name": "Arabic",
+  "native": "العربية",
+  "speak": "تحدّث",
+  "listening": "أستمع",
+  "tts": "ar",
+  "photo": [],
+  "words": []
+ },
+ "zh": {
+  "name": "Chinese",
+  "native": "中文",
+  "speak": "说话",
+  "listening": "正在听",
+  "tts": "zh-CN",
+  "photo": [
+   "small",
+   "tiny"
+  ],
+  "words": []
+ },
+ "ja": {
+  "name": "Japanese",
+  "native": "日本語",
+  "speak": "話す",
+  "listening": "聞いています",
+  "tts": "ja-JP",
+  "photo": [
+   "small"
+  ],
+  "words": []
+ },
+ "ko": {
+  "name": "Korean",
+  "native": "한국어",
+  "speak": "말하기",
+  "listening": "듣는 중",
+  "tts": "ko-KR",
+  "photo": [],
+  "words": []
+ }
+}

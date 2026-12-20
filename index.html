@@ -31,14 +31,14 @@
   <section class="panel" id="source">
     <header><select id="from" aria-label="Translate from"></select>
       <button class="icon" id="settings-btn" aria-label="Settings and downloads"><svg><use href="#i-gear"/></svg></button></header>
-    <textarea id="input" placeholder="Type here, or use a button below" aria-label="Text to translate" autocapitalize="sentences" spellcheck="false"></textarea>
+    <textarea id="input" dir="auto" placeholder="Type here, or use a button below" aria-label="Text to translate" autocapitalize="sentences" spellcheck="false"></textarea>
     <footer><button class="icon" id="say-source" aria-label="Read the original aloud"><svg><use href="#i-speaker"/></svg></button>
       <button class="icon" id="clear" aria-label="Clear text"><svg><use href="#i-close"/></svg></button></footer>
   </section>
   <button id="swap" aria-label="Swap languages"><svg><use href="#i-swap"/></svg></button>
   <section class="panel" id="target">
     <header><select id="to" aria-label="Translate to"></select></header>
-    <output id="output" for="input" aria-live="polite"></output>
+    <output id="output" dir="auto" for="input" aria-live="polite"></output>
     <footer><button class="icon" id="say-target" aria-label="Read the translation aloud"><svg><use href="#i-speaker"/></svg></button>
       <button class="icon" id="copy" aria-label="Copy the translation"><svg><use href="#i-copy"/></svg></button>
       <button class="icon" id="show" aria-label="Show the translation full screen"><svg><use href="#i-big"/></svg></button></footer>
@@ -68,16 +68,17 @@
   <div class="bar"><button class="wide" id="retake">Take another</button></div>
 </dialog>
 
-<dialog id="big" class="full"><p></p><div class="bar"><button class="icon" id="big-flip" aria-label="Turn around to face the other person"><svg><use href="#i-flip"/></svg></button>
+<dialog id="big" class="full"><p dir="auto"></p><div class="bar"><button class="icon" id="big-flip" aria-label="Turn around to face the other person"><svg><use href="#i-flip"/></svg></button>
   <button class="icon" id="big-close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div></dialog>
 
-<dialog id="settings">
+<dialog id="settings" class="bottom">
   <div class="sheet">
     <header><h1 id="settings-title" tabindex="-1" autofocus>Settings</h1><button class="icon" id="settings-close" aria-label="Close settings"><svg><use href="#i-close"/></svg></button></header>
-    <p id="settings-intro"></p>
-    <ul id="packs"></ul>
+    <p class="intro" id="settings-intro"></p>
+    <ul class="packs" id="packs"></ul>
     <button class="wide" id="get-all"></button>
-    <p id="dl-status" role="status"></p>
+    <p class="dl-status" id="dl-status" role="status"></p>
+    <button class="wide quiet" id="more-langs">Add or remove languages</button>
     <button class="wide quiet" id="install" hidden>Add to Home screen</button>
     <div id="options">
       <label>Voice model<select id="opt-speech"><option value="base">Accurate</option><option value="tiny">Fast</option></select></label>
@@ -86,6 +87,15 @@
       <div class="row"><span>Processor threads: <b id="threads"></b></span><button class="chip" id="tune">Find the fastest</button></div>
       <p class="fine" id="about"></p>
     </div>
+  </div>
+</dialog>
+
+<dialog id="languages" class="bottom">
+  <div class="sheet">
+    <header><h1 tabindex="-1" autofocus>Languages</h1><button class="icon" id="languages-close" aria-label="Close languages"><svg><use href="#i-close"/></svg></button></header>
+    <p class="intro">Download the ones you need while online. Any two work together.</p>
+    <p class="dl-status" role="status"></p>
+    <ul class="packs" id="lang-list"></ul>
   </div>
 </dialog>
 

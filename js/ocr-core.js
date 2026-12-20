@@ -85,6 +85,7 @@ export function ctc(data, steps, classes, dict) {
   return { text: out.trim(), score: n ? conf / n : 0 };
 }
 
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const isCaps = (t) => /\p{Lu}/u.test(t) && !/\p{Ll}/u.test(t);
 
 function bounds(lines, angle) {
@@ -130,6 +131,10 @@ export function paragraphs(lines) {
       if (gap > 0.7 * h || gap < -0.6 * h) return false;
       const overlap = Math.min(up.u + up.w / 2, r.u + r.w / 2) - Math.max(up.u - up.w / 2, r.u - r.w / 2);
       if (overlap < 0.5 * Math.min(up.w, r.w)) return false;
+      // Chinese and Japanese wrap mid-sentence without hyphens or capitals, so a
+      // full-width line followed by another one continues.
+      if (CJK.test(up.text) && CJK.test(r.text))
+        return !/[。！？：:!?]$/.test(up.text) && up.text.length > 7 && up.w > 0.85 * Math.max(...b.rows.map((x) => x.w), r.w);
       if (/^[\p{Ll}]/u.test(r.text) || /[,\-–]$/.test(up.text)) return true;
       if (/[.!?:;]$/.test(up.text) || /^[\d•·*\-–]/.test(r.text)) return false;
       // Short centred capitals are usually one sign: "PROHIBIDO / APARCAR".
@@ -141,7 +146,7 @@ export function paragraphs(lines) {
 
   return blocks.map(({ rows }) => {
     const text = rows.map((r) => r.text).reduce((a, t) =>
-      (/\p{L}-$/u.test(a) && /^\p{Ll}/u.test(t) ? a.slice(0, -1) + t : `${a} ${t}`));
+      (/\p{L}-$/u.test(a) && /^\p{Ll}/u.test(t) ? a.slice(0, -1) + t : CJK.test(a.slice(-1)) && CJK.test(t[0]) ? a + t : `${a} ${t}`));
     return { ...bounds(rows.flatMap((r) => r.parts), A), lineHeight: rows.reduce((s, r) => s + r.h, 0) / rows.length, text };
   });
 }

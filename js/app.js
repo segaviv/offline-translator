@@ -1,6 +1,6 @@
 import { client } from './rpc.js';
-import { download, hasFiles, prune, ROOT } from './files.js';
-import { translator, pairsFor, guess, calmCaps } from './translate.js';
+import { download, hasFiles, prune, remove, ROOT } from './files.js';
+import { translator, guess, calmCaps } from './translate.js';
 import { record } from './recorder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,14 +38,21 @@ function toast(msg, action, run) {
 
 // ---------- Packs ----------
 const packs = {
-  text: {
-    name: () => 'Text', files: () => [catalog.translation.engine,
-      ...[...pairsFor(catalog, S.from, S.to), ...pairsFor(catalog, S.to, S.from)].flatMap((p) => Object.values(catalog.translation.pairs[p]))],
-    about: () => `${langs[S.from].name} and ${langs[S.to].name}, both ways`,
-  },
   voice: { name: () => 'Voice', about: () => 'Speak instead of typing', files: () => [catalog.runtime, ...Object.values(catalog.speech[S.speech].files)] },
   photo: { name: () => 'Photos', about: () => 'Signs, menus and notices', files: () => [catalog.runtime, ...Object.values(catalog.ocr[S.ocr])] },
 };
+for (const [code, l] of Object.entries(langs)) {
+  if (code === 'en') continue; // every other language is paired with English
+  packs[code] = {
+    name: () => l.name,
+    about: () => `${l.native} · ${l.photo.length ? 'text, voice and photos' : 'text and voice, no photos'}`,
+    files: () => [catalog.translation.engine, ...[`en-${code}`, `${code}-en`].flatMap((p) => Object.values(catalog.translation.pairs[p]))],
+  };
+}
+const isLanguage = (k) => k in langs;
+/** What the main sheet lists: the languages in use, then voice and photos. */
+const essentials = () => [...[S.from, S.to].filter((l) => l !== 'en').sort(), 'voice', 'photo'];
+const setStatus = (t) => document.querySelectorAll('.dl-status').forEach((e) => { e.textContent = t; });
 const unique = (files) => [...new Map(files.map((f) => [f.path, f])).values()];
 const size = (files) => unique(files).reduce((s, f) => s + f.size, 0);
 const MB = (n) => `${Math.max(1, Math.round(n / 1e6))} MB`;
@@ -54,6 +61,8 @@ let downloading = null, progress = null; // progress: { pack, bar }
 
 async function checkPacks() {
   await Promise.all(Object.entries(packs).map(async ([k, p]) => { have[k] = await hasFiles(p.files()); }));
+  have.text = [S.from, S.to].every((l) => l === 'en' || have[l]);
+  fillLanguages();
   $('photo-btn').classList.toggle('off', !have.photo);
   for (const b of mics) b.el.classList.toggle('off', !have.voice);
 }
@@ -65,33 +74,53 @@ async function missing(files) {
 
 async function drawPacks() {
   await checkPacks();
-  const all = Object.values(have).every(Boolean), first = !have.text;
+  const list = essentials(), all = list.every((k) => have[k]), first = !have.text;
   $('settings-title').textContent = first ? 'Get ready for offline' : 'Settings';
   $('settings-intro').textContent = first
     ? 'Download once, then translate anywhere without a connection. Wi-Fi is a good idea.' : '';
   $('settings-intro').hidden = !first;
   $('options').hidden = first;
-  $('packs').replaceChildren(...Object.entries(packs).map(([k, p]) => {
-    const li = document.createElement('li');
-    li.id = `pack-${k}`;
+  const row = (k, manage) => {
+    const p = packs[k], li = document.createElement('li');
     li.innerHTML = '<div><b></b><span></span></div>';
     li.querySelector('b').textContent = p.name();
     li.querySelector('span').textContent = p.about();
-    const end = document.createElement(have[k] ? 'span' : 'button');
-    end.textContent = have[k] ? 'Ready offline' : MB(size(p.files()));
-    if (!have[k]) {
+    const removable = manage && have[k], mine = progress?.pack === k;
+    const end = document.createElement(have[k] && !manage ? 'span' : 'button');
+    end.textContent = mine ? 'Stop' : removable ? 'Remove' : have[k] ? 'Ready offline' : MB(size(p.files().filter((f) => !have.engine || f !== catalog.translation.engine)));
+    if (end.tagName === 'BUTTON') {
       end.className = 'chip';
-      end.setAttribute('aria-label', `Download ${p.name()}, ${end.textContent}`);
-      end.disabled = !!downloading;
-      end.onclick = () => get([k]);
+      end.setAttribute('aria-label', mine ? `Stop downloading ${p.name()}` : removable ? `Remove ${p.name()}` : `Download ${p.name()}, ${end.textContent}`);
+      end.disabled = !!downloading && !mine;
+      end.onclick = () => (mine ? downloading.abort() : removable ? removeLanguage(k) : get([k]));
     }
     li.append(end);
-    if (progress?.pack === k) li.append(progress.bar);
+    if (mine) li.append(manage === $('languages').open ? progress.bar : '');
     return li;
-  }));
-  const left = size(await missing(unique(Object.values(packs).flatMap((p) => p.files()))));
+  };
+  const left = size(await missing(unique(list.flatMap((k) => packs[k].files()))));
+  have.engine = await hasFiles([catalog.translation.engine]);
+  $('packs').replaceChildren(...list.map((k) => row(k, false)));
+  $('lang-list').replaceChildren(...Object.keys(packs).filter(isLanguage)
+    .sort((a, b) => !!have[b] - !!have[a] || packs[a].name().localeCompare(packs[b].name())).map((k) => row(k, true)));
   $('get-all').hidden = all;
   $('get-all').textContent = downloading ? 'Stop downloading' : `Download everything (${MB(left)})`;
+}
+
+async function removeLanguage(k) {
+  if (downloading) return;
+  const l = langs[k].name;
+  if (!confirm(`Remove ${l} from this phone? You can download it again when online.`)) return;
+  await remove(packs[k].files().filter((f) => f !== catalog.translation.engine));
+  if (S.from === k || S.to === k) {
+    await checkPacks();
+    const other = Object.keys(packs).find((c) => isLanguage(c) && have[c]) || 'es';
+    Object.assign(S, { from: 'en', to: other });
+    $('input').value = ''; translate.clear();
+    drawLanguages();
+  }
+  await drawPacks();
+  setStatus(`${l} removed.`);
 }
 
 async function get(keys) {
@@ -110,7 +139,7 @@ async function get(keys) {
       await drawPacks();
       await download(packs[k].files(), (d, t) => {
         bar.max = t; bar.value = d;
-        $('dl-status').textContent = `${packs[k].name()}: ${MB(d)} of ${MB(t)}`;
+        setStatus(`${packs[k].name()}: ${MB(d)} of ${MB(t)}`);
       }, downloading.signal);
       await checkPacks();
     }
@@ -124,7 +153,9 @@ async function get(keys) {
   await drawPacks();
   if (!problem && have.voice && !S.tuned) await tune();
   lock?.release();
-  $('dl-status').textContent = problem || (Object.values(have).every(Boolean) ? 'All set. This app now works without a connection.' : '');
+  const added = keys.filter(isLanguage).map((k) => langs[k].name);
+  setStatus(problem || (essentials().every((k) => have[k]) && !added.length || keys.length > 1 ? 'All set. This app now works without a connection.'
+    : added.length ? `${added.join(', ')} is ready to use offline.` : ''));
   if (have.text) translate();
 }
 
@@ -151,6 +182,7 @@ async function translate() {
     if (id === typed) { $('output').classList.remove('busy'); buttons(); }
   }
 }
+translate.clear = () => { typed++; $('output').textContent = ''; $('output').classList.remove('busy'); fit(); };
 function fit() {
   const n = Math.max($('input').value.length, $('output').textContent.length);
   document.documentElement.style.setProperty('--size', n < 60 ? '28px' : n < 160 ? '23px' : '19px');
@@ -163,8 +195,17 @@ function buttons() {
 }
 let debounce;
 $('input').oninput = () => { clearTimeout(debounce); fit(); debounce = setTimeout(translate, 250); };
-$('input').onfocus = () => { if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('typing'); };
-$('input').onblur = () => document.body.classList.remove('typing');
+// Give the text more room while the keyboard is up. Focus alone says nothing:
+// Android's Back button closes the keyboard and keeps the focus.
+let tallest = 0, across = 0;
+function keyboard() {
+  if (innerWidth !== across) { across = innerWidth; tallest = 0; }
+  tallest = Math.max(tallest, innerHeight);
+  document.body.classList.toggle('typing', document.activeElement === $('input') && innerHeight < tallest * 0.75);
+}
+addEventListener('resize', keyboard);
+$('input').onfocus = $('input').onblur = keyboard;
+keyboard();
 $('clear').onclick = () => { $('input').value = ''; translate(); $('input').focus(); };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('output').textContent); toast('Copied'); } catch { toast('Copying is blocked by the browser'); }
@@ -174,12 +215,18 @@ $('copy').onclick = async () => {
 const order = [S.from, S.to].sort(); // keeps each language's colour and side stable
 const colour = (l) => (l === order[0] ? 'var(--a)' : 'var(--b)');
 const mics = [{ el: $('mic-a') }, { el: $('mic-b') }];
-for (const id of ['from', 'to'])
-  $(id).append(...Object.entries(langs).map(([k, l]) => new Option(l.native, k)));
+/** The menus offer what is on the phone, plus a way to get more. */
+function fillLanguages() {
+  const ready = Object.keys(langs).filter((k) => k === 'en' || have[k] || k === S.from || k === S.to);
+  for (const id of ['from', 'to']) {
+    $(id).replaceChildren(...ready.map((k) => new Option(langs[k].native, k)), new Option('Add a language…', '+'));
+    $(id).value = S[id];
+  }
+}
 
 function drawLanguages() {
+  fillLanguages();
   order.splice(0, 2, ...[S.from, S.to].sort());
-  $('from').value = S.from; $('to').value = S.to;
   const root = document.documentElement.style;
   root.setProperty('--from', colour(S.from)); root.setProperty('--to', colour(S.to));
   $('input').lang = S.from; $('output').lang = S.to;
@@ -204,8 +251,8 @@ $('swap').onclick = async () => {
   if (out) $('input').value = out;
   translate();
 };
-$('from').onchange = async (e) => { await setLanguages(e.target.value, e.target.value === S.to ? S.from : S.to); translate(); };
-$('to').onchange = async (e) => { await setLanguages(e.target.value === S.from ? S.to : S.from, e.target.value); translate(); };
+$('from').onchange = async (e) => { if (e.target.value === '+') return openLanguages(); await setLanguages(e.target.value, e.target.value === S.to ? S.from : S.to); translate(); };
+$('to').onchange = async (e) => { if (e.target.value === '+') return openLanguages(); await setLanguages(e.target.value === S.from ? S.to : S.from, e.target.value); translate(); };
 
 // ---------- Reading aloud ----------
 function say(text, lang) {
@@ -297,7 +344,7 @@ async function tune() {
   const max = self.crossOriginIsolated ? navigator.hardwareConcurrency || 4 : 1;
   try {
     for (const n of [1, 2, 3, 4, 6].filter((n) => n <= max)) {
-      $('dl-status').textContent = `Finding the fastest setup for this phone (${n} ${n > 1 ? 'threads' : 'thread'})…`;
+      setStatus(`Finding the fastest setup for this phone (${n} ${n > 1 ? 'threads' : 'thread'})…`);
       S.threads = n;
       const e = speechEngine();
       await e.ready;
@@ -308,8 +355,8 @@ async function tune() {
       else if (t > best * 1.4) break;
     }
     S.tuned = true;
-    $('dl-status').textContent = `Fastest with ${pick} ${pick > 1 ? 'threads' : 'thread'}.`;
-  } catch (e) { console.error(e); $('dl-status').textContent = 'The speed test did not finish.'; }
+    setStatus(`Fastest with ${pick} ${pick > 1 ? 'threads' : 'thread'}.`);
+  } catch (e) { console.error(e); setStatus('The speed test did not finish.'); }
   S.threads = pick;
   save();
   busy = false;
@@ -331,8 +378,11 @@ function ocrEngine() {
 }
 function stopOcr() { ocr?.call.terminate(); ocr = null; }
 
+/** Languages the photo model in use can read. */
+const readable = (l) => langs[l].photo.includes(S.ocr);
 async function openCamera() {
   if (!have.photo) return openSettings();
+  if (!readable(S.from) && !readable(S.to)) return toast(`Photos cannot be read in ${langs[S.from].name} or ${langs[S.to].name} yet.`);
   ocrEngine().ready.catch(() => {});
   if (!$('camera').open) $('camera').showModal();
   try {
@@ -397,6 +447,11 @@ async function readPhoto(bmp) {
     photoBlocks = blocks;
     const found = guess(blocks.map((b) => b.text).join(' '), S.from, S.to, langs);
     if (found && found !== photoDir[0]) photoDir.reverse();
+    if (!readable(photoDir[0])) {
+      const l = langs[photoDir[0]];
+      toast(l.photo.length ? `To read ${l.name} photos, set the photo model to Accurate.` : `${l.name} photos cannot be read yet. Reading ${langs[photoDir[1]].name} instead.`);
+      photoDir.reverse();
+    }
     await translatePhoto(id);
   } catch (e) {
     console.error(e);
@@ -409,7 +464,7 @@ async function translatePhoto(id = ++shot) {
   $('result-status').textContent = 'Translating…';
   const calm = photoBlocks.map((b) => calmCaps(b.text));
   // Prices and numbers need no translation.
-  const wordy = calm.map((c) => /\p{L}{2}/u.test(c.text));
+  const wordy = calm.map((c) => /\p{L}{2}|\p{Script=Han}/u.test(c.text));
   if (!wordy.some(Boolean)) { $('result-status').textContent = 'Only numbers or symbols found, nothing to translate.'; return; }
   const out = await run(calm.filter((_, i) => wordy[i]).map((c) => c.text), from, to);
   if (id !== shot) return;
@@ -418,7 +473,7 @@ async function translatePhoto(id = ++shot) {
   drawOverlay(done.filter((b) => !b.plain), to);
   $('result-list').replaceChildren(...done.filter((b) => !b.plain).map((b) => {
     const li = document.createElement('li'), small = document.createElement('small');
-    li.lang = to; small.lang = from; small.textContent = b.text;
+    li.lang = to; small.lang = from; li.dir = small.dir = 'auto'; small.textContent = b.text;
     li.append(b.out, small);
     return li;
   }));
@@ -427,7 +482,9 @@ async function translatePhoto(id = ++shot) {
   $('result-dir').hidden = $('result-toggle').hidden = false;
   $('result-status').textContent = '';
 }
-$('result-dir').onclick = () => { photoDir.reverse(); translatePhoto().catch((e) => toast(e.message)); };
+$('result-dir').onclick = () => {
+  if (!readable(photoDir[1])) return toast(`${langs[photoDir[1]].name} photos cannot be read with this model.`);
+  photoDir.reverse(); translatePhoto().catch((e) => toast(e.message)); };
 $('result-toggle').onclick = (e) => {
   const on = $('result').classList.toggle('original');
   e.currentTarget.setAttribute('aria-pressed', on);
@@ -461,7 +518,7 @@ function drawOverlay(blocks, lang) {
   for (const b of blocks) {
     const d = document.createElement('div');
     const [bg, ink] = inkOf(b);
-    d.textContent = b.out;
+    d.textContent = b.out; d.dir = 'auto';
     Object.assign(d.style, {
       left: `${(b.cx - b.w / 2) * k}px`, top: `${(b.cy - b.h / 2) * k}px`, width: `${b.w * k}px`, height: `${b.h * k}px`,
       transform: `rotate(${b.angle}rad)`, background: bg, color: ink, padding: '0 2px',
@@ -491,23 +548,33 @@ async function openSettings() {
   $('opt-speech').value = S.speech; $('opt-ocr').value = S.ocr; $('opt-speak').checked = S.speak;
   $('threads').textContent = S.threads;
   $('about').textContent = 'Nothing you type, say or photograph leaves this phone. Translation by Mozilla, voice by OpenAI Whisper, photo reading by PaddleOCR.';
-  if (!downloading && !busy) $('dl-status').textContent = '';
+  if (!downloading && !busy) setStatus('');
   await drawPacks();
   if (!$('settings').open) $('settings').showModal();
 }
+async function openLanguages() {
+  fillLanguages(); // puts the menu back on the current language
+  if (!downloading) setStatus('');
+  if (!$('languages').open) $('languages').showModal();
+  await drawPacks();
+}
+$('more-langs').onclick = openLanguages;
+$('languages-close').onclick = () => $('languages').close();
+$('languages').onclick = (e) => { if (e.target === $('languages')) $('languages').close(); };
+$('languages').addEventListener('close', () => drawPacks());
 $('settings-btn').onclick = openSettings;
 $('settings-close').onclick = () => $('settings').close();
 $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').close(); };
-$('get-all').onclick = () => (downloading ? downloading.abort() : get(Object.keys(packs)));
+$('get-all').onclick = () => (downloading ? downloading.abort() : get(essentials()));
 $('opt-speak').onchange = (e) => { S.speak = e.target.checked; save(); };
 $('tune').onclick = () => (have.voice ? tune() : toast('Download Voice first'));
 for (const [id, key, group, stop] of [['opt-speech', 'speech', 'speech', stopSpeech], ['opt-ocr', 'ocr', 'ocr', stopOcr]])
   $(id).onchange = async (e) => {
     S[key] = e.target.value;
     save(); stop();
-    $('dl-status').textContent = '';
+    setStatus('');
     await drawPacks();
-    if (!have[key === 'ocr' ? 'photo' : 'voice']) $('dl-status').textContent = 'That model needs a download.';
+    if (!have[key === 'ocr' ? 'photo' : 'voice']) setStatus('That model needs a download.');
   };
 
 // ---------- Installing and updating ----------

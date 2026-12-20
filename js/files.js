@@ -1,6 +1,8 @@
 // Model storage. Every file is fetched once, checked against its SHA-256 and
 // kept in the Cache API; the service worker and the workers read it from there.
 export const MODEL_CACHE = 'ot-models';
+// Languages beyond Spanish come from npm packages on these CDNs, checksums pinned.
+const CDNS = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'];
 export const ROOT = new URL('../', import.meta.url);
 const keyOf = (f) => new URL(`${f.path}?h=${f.sha256.slice(0, 12)}`, ROOT).href;
 
@@ -18,20 +20,23 @@ export async function hasFiles(files) {
   return hits.every(Boolean);
 }
 
-async function fetchOne(file, onBytes, signal) {
-  const res = await fetch(keyOf(file), { signal });
-  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+async function fetchOne(file, onBytes, signal, attempt) {
+  const urls = file.parts ? file.parts.map((p) => CDNS[(attempt - 1) % CDNS.length] + p) : [keyOf(file)];
   const buf = new Uint8Array(file.size);
   let at = 0;
-  const reader = res.body.getReader();
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (at + value.length > buf.length) throw new Error('File is larger than expected');
-      buf.set(value, at);
-      at += value.length;
-      onBytes(value.length);
+    for (const url of urls) {
+      const res = await fetch(url, { signal });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (at + value.length > buf.length) throw new Error('File is larger than expected');
+        buf.set(value, at);
+        at += value.length;
+        onBytes(value.length);
+      }
     }
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))]
       .map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -56,7 +61,7 @@ export async function download(files, onProgress, signal) {
     if (await hasFiles([file])) { done += file.size; onProgress(done, total); continue; }
     for (let attempt = 1; ; attempt++) {
       try {
-        await fetchOne(file, (n) => { done += n; onProgress(done, total); }, signal);
+        await fetchOne(file, (n) => { done += n; onProgress(done, total); }, signal, attempt);
         break;
       } catch (e) {
         if (signal?.aborted || attempt === 3) throw e;
@@ -64,6 +69,11 @@ export async function download(files, onProgress, signal) {
       }
     }
   }
+}
+
+export async function remove(files) {
+  const cache = await caches.open(MODEL_CACHE);
+  for (const f of files) await cache.delete(keyOf(f));
 }
 
 /** Removes cached files that the catalog no longer mentions. */

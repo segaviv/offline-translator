@@ -1,6 +1,6 @@
 # Offline Translator
 
-English and Spanish translation that runs entirely on your phone. Type, speak or take a photo, with no connection and nothing sent anywhere. Built for a Pixel 5, works in any recent Chromium browser.
+Translation between English, Spanish and nine more languages that runs entirely on your phone. Type, speak or take a photo, with no connection and nothing sent anywhere. Built for a Pixel 5, works in any recent Chromium browser.
 
 ## Install
 
@@ -24,13 +24,17 @@ Everything uses WebAssembly on the CPU. These models are 8-bit or small, which s
 
 The only change to any model: Whisper's encoder accepts clips shorter than 30 seconds (`tools/shorten_whisper_encoder.py`).
 
-## Add a language
+## Languages
+
+Spanish is in the repo. French, German, Italian, Portuguese, Russian, Arabic, Chinese, Japanese and Korean can be added inside the app (language menu > **Add a language…**), 73 to 106 MB each. The phone downloads those from the `@langle/mt-*` npm packages on jsDelivr, or unpkg if that fails. They are Mozilla's unmodified models: versions and SHA-256 checksums are pinned in `models/catalog.json`, and anything that does not match is rejected.
+
+Pairs without English go through English. Photos can be read in all of these except Russian, Arabic and Korean; Japanese needs the Accurate photo model.
+
+To offer another language, it needs models in both directions. Describe it in `tools/languages.json`, then run:
 
 ```sh
-node tools/add-language.mjs fr French Français Parlez "J'écoute" fr-FR
+node tools/add-language.mjs fr
 ```
-
-This fetches Mozilla's models to and from English, checks them, and updates the app. Pairs without a direct model go through English. Whisper already covers the language. The photo models read Latin-script languages and Chinese (the Accurate one also Japanese), but not Cyrillic, Arabic, Korean and others.
 
 ## Develop
 
