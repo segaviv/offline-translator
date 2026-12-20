@@ -1,0 +1,548 @@
+import { client } from './rpc.js';
+import { download, hasFiles, prune, ROOT } from './files.js';
+import { translator, pairsFor, guess, calmCaps } from './translate.js';
+import { record } from './recorder.js';
+
+const $ = (id) => document.getElementById(id);
+const catalog = await (await fetch(new URL('models/catalog.json', ROOT))).json();
+const langs = catalog.languages;
+
+// ---------- Settings ----------
+const defaults = {
+  from: 'en', to: 'es', speech: 'base', ocr: 'small', speak: true,
+  threads: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)), tuned: false,
+};
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem('ot-settings')) || {}; } catch { /* first run */ }
+const S = { ...defaults, ...saved };
+if (!langs[S.from] || !langs[S.to] || S.from === S.to) Object.assign(S, { from: 'en', to: 'es' });
+if (!catalog.speech[S.speech]) S.speech = defaults.speech;
+if (!catalog.ocr[S.ocr]) S.ocr = defaults.ocr;
+const save = () => { try { localStorage.setItem('ot-settings', JSON.stringify(S)); } catch { /* private mode */ } };
+
+let toastTimer;
+function toast(msg, action, run) {
+  const t = $('toast');
+  t.textContent = msg;
+  if (action) {
+    const b = Object.assign(document.createElement('button'), { textContent: action });
+    b.onclick = run;
+    t.append(b);
+  }
+  // A modal dialog covers the page, so the message has to live inside it.
+  ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(t);
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), action ? 12000 : 4000);
+}
+
+// ---------- Packs ----------
+const packs = {
+  text: {
+    name: () => 'Text', files: () => [catalog.translation.engine,
+      ...[...pairsFor(catalog, S.from, S.to), ...pairsFor(catalog, S.to, S.from)].flatMap((p) => Object.values(catalog.translation.pairs[p]))],
+    about: () => `${langs[S.from].name} and ${langs[S.to].name}, both ways`,
+  },
+  voice: { name: () => 'Voice', about: () => 'Speak instead of typing', files: () => [catalog.runtime, ...Object.values(catalog.speech[S.speech].files)] },
+  photo: { name: () => 'Photos', about: () => 'Signs, menus and notices', files: () => [catalog.runtime, ...Object.values(catalog.ocr[S.ocr])] },
+};
+const unique = (files) => [...new Map(files.map((f) => [f.path, f])).values()];
+const size = (files) => unique(files).reduce((s, f) => s + f.size, 0);
+const MB = (n) => `${Math.max(1, Math.round(n / 1e6))} MB`;
+const have = {};
+let downloading = null, progress = null; // progress: { pack, bar }
+
+async function checkPacks() {
+  await Promise.all(Object.entries(packs).map(async ([k, p]) => { have[k] = await hasFiles(p.files()); }));
+  $('photo-btn').classList.toggle('off', !have.photo);
+  for (const b of mics) b.el.classList.toggle('off', !have.voice);
+}
+
+async function missing(files) {
+  const flags = await Promise.all(files.map((f) => hasFiles([f])));
+  return files.filter((_, i) => !flags[i]);
+}
+
+async function drawPacks() {
+  await checkPacks();
+  const all = Object.values(have).every(Boolean), first = !have.text;
+  $('settings-title').textContent = first ? 'Get ready for offline' : 'Settings';
+  $('settings-intro').textContent = first
+    ? 'Download once, then translate anywhere without a connection. Wi-Fi is a good idea.' : '';
+  $('settings-intro').hidden = !first;
+  $('options').hidden = first;
+  $('packs').replaceChildren(...Object.entries(packs).map(([k, p]) => {
+    const li = document.createElement('li');
+    li.id = `pack-${k}`;
+    li.innerHTML = '<div><b></b><span></span></div>';
+    li.querySelector('b').textContent = p.name();
+    li.querySelector('span').textContent = p.about();
+    const end = document.createElement(have[k] ? 'span' : 'button');
+    end.textContent = have[k] ? 'Ready offline' : MB(size(p.files()));
+    if (!have[k]) {
+      end.className = 'chip';
+      end.setAttribute('aria-label', `Download ${p.name()}, ${end.textContent}`);
+      end.disabled = !!downloading;
+      end.onclick = () => get([k]);
+    }
+    li.append(end);
+    if (progress?.pack === k) li.append(progress.bar);
+    return li;
+  }));
+  const left = size(await missing(unique(Object.values(packs).flatMap((p) => p.files()))));
+  $('get-all').hidden = all;
+  $('get-all').textContent = downloading ? 'Stop downloading' : `Download everything (${MB(left)})`;
+}
+
+async function get(keys) {
+  if (downloading) return;
+  downloading = new AbortController();
+  navigator.storage?.persist?.();
+  let lock;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
+  let problem = '';
+  try {
+    for (const k of keys) {
+      if (have[k]) continue;
+      const bar = document.createElement('progress');
+      bar.setAttribute('aria-label', `${packs[k].name()} download`);
+      progress = { pack: k, bar };
+      await drawPacks();
+      await download(packs[k].files(), (d, t) => {
+        bar.max = t; bar.value = d;
+        $('dl-status').textContent = `${packs[k].name()}: ${MB(d)} of ${MB(t)}`;
+      }, downloading.signal);
+      await checkPacks();
+    }
+  } catch (e) {
+    console.error(e);
+    problem = downloading.signal.aborted ? 'Stopped. Finished files are kept.'
+      : e.name === 'QuotaExceededError' ? 'Not enough free space on this phone.'
+      : navigator.onLine ? `${e.message}. Try again; finished files are kept.` : 'You are offline. Connect once to finish the download.';
+  }
+  downloading = progress = null;
+  await drawPacks();
+  if (!problem && have.voice && !S.tuned) await tune();
+  lock?.release();
+  $('dl-status').textContent = problem || (Object.values(have).every(Boolean) ? 'All set. This app now works without a connection.' : '');
+  if (have.text) translate();
+}
+
+// ---------- Translation ----------
+const run = translator(catalog);
+let typed = 0;
+async function translate() {
+  const text = $('input').value, id = ++typed;
+  fit();
+  if (!text.trim()) { $('output').textContent = ''; $('output').classList.remove('busy'); return ''; }
+  if (!have.text) return openSettings();
+  $('output').classList.add('busy');
+  try {
+    const [out] = await run([text], S.from, S.to);
+    if (id !== typed) return null;
+    $('output').textContent = out;
+    fit();
+    return out;
+  } catch (e) {
+    console.error(e);
+    if (id === typed) toast(`Could not translate: ${e.message}`);
+    return '';
+  } finally {
+    if (id === typed) { $('output').classList.remove('busy'); buttons(); }
+  }
+}
+function fit() {
+  const n = Math.max($('input').value.length, $('output').textContent.length);
+  document.documentElement.style.setProperty('--size', n < 60 ? '28px' : n < 160 ? '23px' : '19px');
+  buttons();
+}
+function buttons() {
+  const a = !$('input').value, b = !$('output').textContent;
+  $('clear').disabled = $('say-source').disabled = a;
+  $('say-target').disabled = $('copy').disabled = $('show').disabled = b;
+}
+let debounce;
+$('input').oninput = () => { clearTimeout(debounce); fit(); debounce = setTimeout(translate, 250); };
+$('input').onfocus = () => { if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('typing'); };
+$('input').onblur = () => document.body.classList.remove('typing');
+$('clear').onclick = () => { $('input').value = ''; translate(); $('input').focus(); };
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('output').textContent); toast('Copied'); } catch { toast('Copying is blocked by the browser'); }
+};
+
+// ---------- Languages ----------
+const order = [S.from, S.to].sort(); // keeps each language's colour and side stable
+const colour = (l) => (l === order[0] ? 'var(--a)' : 'var(--b)');
+const mics = [{ el: $('mic-a') }, { el: $('mic-b') }];
+for (const id of ['from', 'to'])
+  $(id).append(...Object.entries(langs).map(([k, l]) => new Option(l.native, k)));
+
+function drawLanguages() {
+  order.splice(0, 2, ...[S.from, S.to].sort());
+  $('from').value = S.from; $('to').value = S.to;
+  const root = document.documentElement.style;
+  root.setProperty('--from', colour(S.from)); root.setProperty('--to', colour(S.to));
+  $('input').lang = S.from; $('output').lang = S.to;
+  mics.forEach((m, i) => {
+    m.lang = order[i];
+    m.el.style.setProperty('--c', colour(m.lang));
+    if (!m.el.classList.contains('live')) m.el.lastElementChild.textContent = langs[m.lang].speak;
+    m.el.lang = m.lang;
+    m.el.setAttribute('aria-label', `Speak ${langs[m.lang].name}`);
+  });
+  save();
+}
+async function setLanguages(from, to) {
+  Object.assign(S, { from, to });
+  drawLanguages();
+  await checkPacks();
+  if (!have.text) openSettings();
+}
+$('swap').onclick = async () => {
+  const out = $('output').textContent;
+  await setLanguages(S.to, S.from);
+  if (out) $('input').value = out;
+  translate();
+};
+$('from').onchange = async (e) => { await setLanguages(e.target.value, e.target.value === S.to ? S.from : S.to); translate(); };
+$('to').onchange = async (e) => { await setLanguages(e.target.value === S.from ? S.to : S.from, e.target.value); translate(); };
+
+// ---------- Reading aloud ----------
+function say(text, lang) {
+  if (!('speechSynthesis' in window)) return toast('This browser cannot read aloud');
+  speechSynthesis.cancel();
+  if (!text) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const fits = speechSynthesis.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang));
+  u.lang = langs[lang].tts;
+  const voice = fits.find((v) => v.localService && v.lang.replace('_', '-') === u.lang) || fits.find((v) => v.localService) || fits[0];
+  if (voice) { u.voice = voice; u.lang = voice.lang; }
+  u.onerror = (e) => { if (!/interrupted|canceled/.test(e.error)) toast(`No ${langs[lang].name} voice on this phone. Add one in Android's text-to-speech settings.`); };
+  speechSynthesis.speak(u);
+}
+window.speechSynthesis?.getVoices();
+$('say-source').onclick = () => say($('input').value, S.from);
+$('say-target').onclick = () => say($('output').textContent, S.to);
+
+// ---------- Voice ----------
+let speech = null, recording = null, busy = false;
+function speechEngine() {
+  return (speech ??= (() => {
+    const call = client(new Worker(new URL('speech-worker.js', import.meta.url), { type: 'module' }), (e) => {
+      if (busy && e.event === 'partial') { $('input').value = e.text; fit(); }
+    });
+    const ready = call('load', [catalog.speech[S.speech], catalog.runtime, S.threads]);
+    ready.catch(() => { speech = null; });
+    return { call, ready };
+  })());
+}
+function stopSpeech() { speech?.call.terminate(); speech = null; }
+
+async function listen(mic) {
+  if (!have.voice) return openSettings();
+  if (recording) { const same = recording.mic === mic; recording.stop(); if (same) return; }
+  if (busy || recording) return;
+  speechSynthesis?.cancel();
+  busy = true;
+  const label = mic.el.lastElementChild, icon = mic.el.querySelector('use'), L = langs[mic.lang];
+  const reset = () => {
+    mic.el.classList.remove('live'); mic.el.style.removeProperty('--level');
+    label.textContent = L.speak; icon.setAttribute('href', '#i-mic');
+    $('input').placeholder = idle;
+  };
+  if (mic.lang !== S.from) await setLanguages(mic.lang, S.from);
+  $('input').value = ''; $('output').textContent = ''; typed++;
+  fit();
+  try {
+    const engine = speechEngine();
+    engine.ready.catch(() => {});
+    const { audio, heard } = await new Promise((resolve, reject) => {
+      record({ onLevel: (v) => mic.el.style.setProperty('--level', v), onEnd: resolve }).then((r) => {
+        recording = { ...r, mic };
+        mic.el.classList.add('live');
+        label.textContent = L.listening; icon.setAttribute('href', '#i-stop');
+        $('input').placeholder = `${L.listening}…`;
+      }, reject);
+    });
+    recording = null;
+    reset();
+    if (!heard) { toast('No speech heard. Try again a little closer.'); return; }
+    $('input').placeholder = '…';
+    await engine.ready;
+    const text = await engine.call('transcribe', [audio, L.whisper], [audio.buffer]);
+    $('input').value = text;
+    if (!text) { toast('No words recognised. Try again.'); return; }
+    busy = false;
+    const out = await translate();
+    if (out && S.speak) say(out, S.to);
+  } catch (e) {
+    console.error(e);
+    toast(e.name === 'NotAllowedError' ? 'Allow the microphone for this app in Chrome, then try again.'
+      : e.name === 'NotFoundError' ? 'No microphone found.' : `Voice failed: ${e.message}`);
+  } finally {
+    recording = null; busy = false;
+    reset(); fit();
+  }
+}
+const idle = $('input').placeholder;
+for (const m of mics) m.el.onclick = () => listen(m);
+
+/** Phones mix fast and slow cores, so the best thread count has to be measured. */
+async function tune() {
+  if (busy || recording) return;
+  busy = true;
+  $('tune').disabled = true;
+  stopSpeech(); stopOcr();
+  let best = Infinity, pick = S.threads;
+  const max = self.crossOriginIsolated ? navigator.hardwareConcurrency || 4 : 1;
+  try {
+    for (const n of [1, 2, 3, 4, 6].filter((n) => n <= max)) {
+      $('dl-status').textContent = `Finding the fastest setup for this phone (${n} ${n > 1 ? 'threads' : 'thread'})…`;
+      S.threads = n;
+      const e = speechEngine();
+      await e.ready;
+      const t = await e.call('benchmark');
+      console.info(`threads ${n}: ${t.toFixed(2)} s`);
+      stopSpeech();
+      if (t < best * 0.95) { best = t; pick = n; }
+      else if (t > best * 1.4) break;
+    }
+    S.tuned = true;
+    $('dl-status').textContent = `Fastest with ${pick} ${pick > 1 ? 'threads' : 'thread'}.`;
+  } catch (e) { console.error(e); $('dl-status').textContent = 'The speed test did not finish.'; }
+  S.threads = pick;
+  save();
+  busy = false;
+  $('tune').disabled = false;
+  $('threads').textContent = S.threads;
+}
+
+// ---------- Photos ----------
+let ocr = null, stream = null, shot = 0, photoDir = null, photoBlocks = null;
+function ocrEngine() {
+  return (ocr ??= (() => {
+    const call = client(new Worker(new URL('ocr-worker.js', import.meta.url), { type: 'module' }), (e) => {
+      if (e.event === 'progress') $('result-status').textContent = `Reading line ${e.done} of ${e.total}…`;
+    });
+    const ready = call('load', [catalog.ocr[S.ocr], catalog.runtime, S.threads]);
+    ready.catch(() => { ocr = null; });
+    return { call, ready };
+  })());
+}
+function stopOcr() { ocr?.call.terminate(); ocr = null; }
+
+async function openCamera() {
+  if (!have.photo) return openSettings();
+  ocrEngine().ready.catch(() => {});
+  if (!$('camera').open) $('camera').showModal();
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1440 } } });
+    if (!$('camera').open) { s.getTracks().forEach((t) => t.stop()); return; }
+    stream = s;
+    $('video').srcObject = s;
+    await $('video').play();
+    $('shutter').disabled = false;
+  } catch (e) {
+    console.error(e);
+    $('shutter').disabled = true;
+    toast(e.name === 'NotAllowedError' ? 'Allow the camera for this app in Chrome, or choose a photo.' : 'No camera available. Choose a photo instead.');
+  }
+}
+function closeCamera() {
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+  $('video').srcObject = null;
+  if ($('camera').open) $('camera').close();
+}
+$('photo-btn').onclick = openCamera;
+$('camera-close').onclick = closeCamera;
+$('camera').addEventListener('close', closeCamera);
+$('shutter').onclick = async () => {
+  const bmp = await createImageBitmap($('video'));
+  closeCamera();
+  readPhoto(bmp);
+};
+$('pick').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const bmp = await createImageBitmap(file);
+    closeCamera();
+    readPhoto(bmp);
+  } catch { toast('That file is not a picture this phone can open.'); }
+};
+
+async function readPhoto(bmp) {
+  const id = ++shot, k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  const c = $('photo');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  photoBlocks = null;
+  photoDir = [S.from, S.to];
+  $('overlay').replaceChildren(); $('result-list').replaceChildren();
+  $('result-dir').hidden = $('result-toggle').hidden = true;
+  $('result').classList.remove('original');
+  $('result-toggle').setAttribute('aria-pressed', 'false');
+  $('result-status').textContent = 'Looking for text…';
+  if (!$('result').open) $('result').showModal();
+  try {
+    const e = ocrEngine();
+    await e.ready;
+    const img = await createImageBitmap(c);
+    const { blocks } = await e.call('read', [img], [img]);
+    if (id !== shot) return;
+    if (!blocks.length) { $('result-status').textContent = 'No text found. Move closer, hold steady and try again.'; return; }
+    photoBlocks = blocks;
+    const found = guess(blocks.map((b) => b.text).join(' '), S.from, S.to, langs);
+    if (found && found !== photoDir[0]) photoDir.reverse();
+    await translatePhoto(id);
+  } catch (e) {
+    console.error(e);
+    if (id === shot) $('result-status').textContent = `Could not read the photo: ${e.message}`;
+  }
+}
+
+async function translatePhoto(id = ++shot) {
+  const [from, to] = photoDir;
+  $('result-status').textContent = 'Translating…';
+  const calm = photoBlocks.map((b) => calmCaps(b.text));
+  // Prices and numbers need no translation.
+  const wordy = calm.map((c) => /\p{L}{2}/u.test(c.text));
+  if (!wordy.some(Boolean)) { $('result-status').textContent = 'Only numbers or symbols found, nothing to translate.'; return; }
+  const out = await run(calm.filter((_, i) => wordy[i]).map((c) => c.text), from, to);
+  if (id !== shot) return;
+  let n = 0;
+  const done = photoBlocks.map((b, i) => ({ ...b, plain: !wordy[i], out: wordy[i] ? calm[i].restore(out[n++]) : b.text }));
+  drawOverlay(done.filter((b) => !b.plain), to);
+  $('result-list').replaceChildren(...done.filter((b) => !b.plain).map((b) => {
+    const li = document.createElement('li'), small = document.createElement('small');
+    li.lang = to; small.lang = from; small.textContent = b.text;
+    li.append(b.out, small);
+    return li;
+  }));
+  $('result-dir').textContent = `${langs[from].native} → ${langs[to].native}`;
+  $('result-dir').setAttribute('aria-label', `Translating from ${langs[from].name} to ${langs[to].name}. Tap to reverse.`);
+  $('result-dir').hidden = $('result-toggle').hidden = false;
+  $('result-status').textContent = '';
+}
+$('result-dir').onclick = () => { photoDir.reverse(); translatePhoto().catch((e) => toast(e.message)); };
+$('result-toggle').onclick = (e) => {
+  const on = $('result').classList.toggle('original');
+  e.currentTarget.setAttribute('aria-pressed', on);
+};
+$('result-close').onclick = () => { shot++; $('result').close(); };
+$('retake').onclick = () => { shot++; $('result').close(); openCamera(); };
+
+/** Background and ink colours, sampled from the printed text itself. */
+function inkOf(b) {
+  const g = $('photo').getContext('2d'), c = Math.cos(b.angle), s = Math.sin(b.angle), px = [];
+  const w = $('photo').width, h = $('photo').height;
+  for (let i = 0; i < 24; i++) for (let j = 0; j < 12; j++) {
+    const u = ((i + 0.5) / 24 - 0.5) * b.w, v = ((j + 0.5) / 12 - 0.5) * b.h;
+    const x = Math.round(b.cx + u * c - v * s), y = Math.round(b.cy + u * s + v * c);
+    if (x >= 0 && y >= 0 && x < w && y < h) px.push([...g.getImageData(x, y, 1, 1).data].slice(0, 3));
+  }
+  const lum = (p) => 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2];
+  px.sort((p, q) => lum(p) - lum(q));
+  if (!px.length) return ['#fff', '#111'];
+  // Printed text covers less area than its background.
+  const mean = px.reduce((t, p) => t + lum(p), 0) / px.length, mid = lum(px[px.length >> 1]);
+  const bg = px[Math.floor(px.length * (mid > mean ? 0.8 : 0.2))];
+  return [`rgb(${bg})`, lum(bg) > 125 ? '#12141d' : '#fff'];
+}
+
+function drawOverlay(blocks, lang) {
+  const box = $('overlay'), c = $('photo');
+  const k = c.clientWidth / c.width;
+  box.lang = lang;
+  box.replaceChildren();
+  for (const b of blocks) {
+    const d = document.createElement('div');
+    const [bg, ink] = inkOf(b);
+    d.textContent = b.out;
+    Object.assign(d.style, {
+      left: `${(b.cx - b.w / 2) * k}px`, top: `${(b.cy - b.h / 2) * k}px`, width: `${b.w * k}px`, height: `${b.h * k}px`,
+      transform: `rotate(${b.angle}rad)`, background: bg, color: ink, padding: '0 2px',
+      whiteSpace: b.h < b.lineHeight * 1.5 ? 'nowrap' : 'normal',
+    });
+    box.append(d);
+    let size = Math.max(6, b.lineHeight * k * 0.86);
+    d.style.fontSize = `${size}px`;
+    while (size > 6 && ((b.h >= b.lineHeight * 1.5 && d.scrollHeight > d.clientHeight + 1) || d.scrollWidth > d.clientWidth + 1)) d.style.fontSize = `${(size *= 0.93)}px`;
+  }
+}
+
+// ---------- Full-screen translation ----------
+$('show').onclick = () => {
+  const p = $('big').querySelector('p'), t = $('output').textContent;
+  p.textContent = t; p.lang = S.to;
+  $('big').classList.remove('flipped');
+  $('big').showModal();
+  let size = 92;
+  do p.style.fontSize = `${size}px`; while ((p.scrollHeight > p.clientHeight || p.scrollWidth > p.clientWidth) && (size -= 4) > 22);
+};
+$('big-flip').onclick = () => $('big').classList.toggle('flipped');
+$('big-close').onclick = () => $('big').close();
+
+// ---------- Settings sheet ----------
+async function openSettings() {
+  $('opt-speech').value = S.speech; $('opt-ocr').value = S.ocr; $('opt-speak').checked = S.speak;
+  $('threads').textContent = S.threads;
+  $('about').textContent = 'Nothing you type, say or photograph leaves this phone. Translation by Mozilla, voice by OpenAI Whisper, photo reading by PaddleOCR.';
+  if (!downloading && !busy) $('dl-status').textContent = '';
+  await drawPacks();
+  if (!$('settings').open) $('settings').showModal();
+}
+$('settings-btn').onclick = openSettings;
+$('settings-close').onclick = () => $('settings').close();
+$('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').close(); };
+$('get-all').onclick = () => (downloading ? downloading.abort() : get(Object.keys(packs)));
+$('opt-speak').onchange = (e) => { S.speak = e.target.checked; save(); };
+$('tune').onclick = () => (have.voice ? tune() : toast('Download Voice first'));
+for (const [id, key, group, stop] of [['opt-speech', 'speech', 'speech', stopSpeech], ['opt-ocr', 'ocr', 'ocr', stopOcr]])
+  $(id).onchange = async (e) => {
+    S[key] = e.target.value;
+    save(); stop();
+    $('dl-status').textContent = '';
+    await drawPacks();
+    if (!have[key === 'ocr' ? 'photo' : 'voice']) $('dl-status').textContent = 'That model needs a download.';
+  };
+
+// ---------- Installing and updating ----------
+let installPrompt;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; $('install').hidden = false; });
+addEventListener('appinstalled', () => { $('install').hidden = true; });
+$('install').onclick = () => installPrompt?.prompt();
+
+async function startServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const reg = await navigator.serviceWorker.register(new URL('sw.js', ROOT));
+  // The first visit is not yet controlled, so it lacks the headers for threads.
+  if (!navigator.serviceWorker.controller) {
+    await navigator.serviceWorker.ready;
+    if (!sessionStorage.getItem('ot-reloaded')) { sessionStorage.setItem('ot-reloaded', '1'); location.reload(); await new Promise(() => {}); }
+  }
+  const offer = (w) => toast('A new version is ready.', 'Update', () => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    w.postMessage('update');
+  });
+  if (reg.waiting) offer(reg.waiting);
+  reg.addEventListener('updatefound', () => {
+    const w = reg.installing;
+    w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); });
+  });
+}
+
+// ---------- Start ----------
+drawLanguages();
+fit();
+await startServiceWorker().catch((e) => console.error(e));
+const everything = [];
+JSON.stringify(catalog, (_, v) => { if (v?.sha256) everything.push(v); return v; });
+prune(everything);
+await checkPacks();
+if (!have.text) openSettings();
+else run(['.'], S.from, S.to).catch((e) => console.error(e)); // warm up
+document.documentElement.dataset.ready = '1';

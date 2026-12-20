@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Offline Translator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="description" content="Translate text, speech and photos on your phone, without a connection.">
+<meta name="theme-color" content="#f1f4fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10131f" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 4v15m0 0-4-4m4 4 4-4M16 20V5m0 0-4 4m4-4 4 4"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.5 9.500zM15.5 9a4 4 0 0 1 0 6M18 6.500a7.5 7.5 0 0 1 0 11"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></symbol>
+  <symbol id="i-big" viewBox="0 0 24 24"><path d="M4 10V4h6M20 14v6h-6M4 4l7 7M20 20l-7-7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="m4 17 5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9" r="1.3"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path d="M5 12a7 7 0 0 1 12-5l2 2M19 4v5h-5M19 12a7 7 0 0 1-12 5l-2-2M5 20v-5h5"/></symbol>
+</svg>
+
+<main id="home">
+  <section class="panel" id="source">
+    <header><select id="from" aria-label="Translate from"></select>
+      <button class="icon" id="settings-btn" aria-label="Settings and downloads"><svg><use href="#i-gear"/></svg></button></header>
+    <textarea id="input" placeholder="Type here, or use a button below" aria-label="Text to translate" autocapitalize="sentences" spellcheck="false"></textarea>
+    <footer><button class="icon" id="say-source" aria-label="Read the original aloud"><svg><use href="#i-speaker"/></svg></button>
+      <button class="icon" id="clear" aria-label="Clear text"><svg><use href="#i-close"/></svg></button></footer>
+  </section>
+  <button id="swap" aria-label="Swap languages"><svg><use href="#i-swap"/></svg></button>
+  <section class="panel" id="target">
+    <header><select id="to" aria-label="Translate to"></select></header>
+    <output id="output" for="input" aria-live="polite"></output>
+    <footer><button class="icon" id="say-target" aria-label="Read the translation aloud"><svg><use href="#i-speaker"/></svg></button>
+      <button class="icon" id="copy" aria-label="Copy the translation"><svg><use href="#i-copy"/></svg></button>
+      <button class="icon" id="show" aria-label="Show the translation full screen"><svg><use href="#i-big"/></svg></button></footer>
+  </section>
+  <nav id="dock">
+    <button class="mic" id="mic-a"><svg><use href="#i-mic"/></svg><span></span></button>
+    <button id="photo-btn" aria-label="Translate a photo"><svg><use href="#i-camera"/></svg></button>
+    <button class="mic" id="mic-b"><svg><use href="#i-mic"/></svg><span></span></button>
+  </nav>
+</main>
+
+<dialog id="camera" class="full">
+  <video id="video" playsinline muted></video>
+  <div class="bar">
+    <button class="icon" id="camera-close" aria-label="Close camera"><svg><use href="#i-close"/></svg></button>
+    <button id="shutter" aria-label="Take the photo"></button>
+    <label class="icon" aria-label="Choose an existing photo"><svg><use href="#i-image"/></svg><input type="file" id="pick" accept="image/*"></label>
+  </div>
+</dialog>
+
+<dialog id="result" class="full">
+  <header><button class="icon" id="result-close" aria-label="Close photo"><svg><use href="#i-close"/></svg></button>
+    <button class="chip" id="result-dir"></button>
+    <button class="chip" id="result-toggle" aria-pressed="false">Original</button></header>
+  <div id="result-scroll"><div id="stage"><canvas id="photo"></canvas><div id="overlay"></div></div>
+    <p id="result-status" role="status"></p><ol id="result-list"></ol></div>
+  <div class="bar"><button class="wide" id="retake">Take another</button></div>
+</dialog>
+
+<dialog id="big" class="full"><p></p><div class="bar"><button class="icon" id="big-flip" aria-label="Turn around to face the other person"><svg><use href="#i-flip"/></svg></button>
+  <button class="icon" id="big-close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div></dialog>
+
+<dialog id="settings">
+  <div class="sheet">
+    <header><h1 id="settings-title" tabindex="-1" autofocus>Settings</h1><button class="icon" id="settings-close" aria-label="Close settings"><svg><use href="#i-close"/></svg></button></header>
+    <p id="settings-intro"></p>
+    <ul id="packs"></ul>
+    <button class="wide" id="get-all"></button>
+    <p id="dl-status" role="status"></p>
+    <button class="wide quiet" id="install" hidden>Add to Home screen</button>
+    <div id="options">
+      <label>Voice model<select id="opt-speech"><option value="base">Accurate</option><option value="tiny">Fast</option></select></label>
+      <label>Photo model<select id="opt-ocr"><option value="small">Accurate</option><option value="tiny">Fast</option></select></label>
+      <label>Read spoken translations aloud<input type="checkbox" id="opt-speak"></label>
+      <div class="row"><span>Processor threads: <b id="threads"></b></span><button class="chip" id="tune">Find the fastest</button></div>
+      <p class="fine" id="about"></p>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
