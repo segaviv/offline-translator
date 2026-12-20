@@ -16,7 +16,7 @@ writeFileSync(join(root, 'models/catalog.json'), JSON.stringify(resolve(src)));
 const walk = (d) => readdirSync(join(root, d), { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]);
 const shell = ['index.html', 'app.css', 'models/catalog.json',
-  ...walk('js'), 'icons/icon.svg', ...walk('vendor').filter((f) => /\.(m?js|woff2)$/.test(f))].sort();
+  ...walk('js'), ...walk('vendor').filter((f) => /\.(m?js|woff2)$/.test(f))].sort();
 const template = readFileSync(join(root, 'tools/sw.template.js'), 'utf8');
 const version = sha(template + shell.map((f) => f + sha(readFileSync(join(root, f)))).join()).slice(0, 10);
 writeFileSync(join(root, 'sw.js'), template

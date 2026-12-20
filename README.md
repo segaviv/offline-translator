@@ -6,7 +6,7 @@ Translation between English, Spanish and nine more languages that runs entirely 
 
 1. Open the site in Chrome on Wi-Fi.
 2. Tap **Download everything** (about 200 MB, once).
-3. Tap **Add to Home screen** in Settings, or use Chrome's menu.
+3. Tap **Add to Home screen** in Settings, then **Install**.
 
 To read translations aloud offline, Android needs the voice for that language: Settings > search "text-to-speech" > Google engine > Install voice data.
 

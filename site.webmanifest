@@ -1,0 +1,13 @@
+{
+  "name": "Offline Translator",
+  "short_name": "Translator",
+  "description": "Translate text, speech and photos on your phone, without a connection.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1f4fa",
+  "theme_color": "#2f3fa8",
+  "icons": [
+    { "src": "icons/app.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

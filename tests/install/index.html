@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Install Test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f1f4fa">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark}
+body{font:18px/1.45 system-ui,sans-serif;max-width:34rem;margin:0 auto;padding:32px 20px;background:light-dark(#f1f4fa,#10131f);color:light-dark(#171c33,#eceffa)}
+img{width:84px;height:84px;border-radius:20px;display:block}h1{font-size:28px;line-height:1.2;margin:18px 0 8px}
+button{font:inherit;font-weight:700;width:100%;min-height:56px;border:0;border-radius:28px;background:#2f3fa8;color:#fff;margin:20px 0 8px}
+button:disabled{opacity:.5}a{color:inherit}
+</style>
+</head>
+<body>
+<img src="icon.svg" alt=""><h1>Install Test</h1><p>This tiny app only checks whether this phone can install apps right now. You can delete it afterwards.</p>
+<button id="go" disabled>Install</button>
+<p id="s" role="status">If the button stays grey, use Chrome's menu: Add to Home screen, then Install.</p>
+<p><a href="../../install.html">Back to the translator</a></p>
+<script>
+let p;const s=document.getElementById('s'),go=document.getElementById('go');
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();p=e;go.disabled=false;s.textContent='Ready to install.'});
+go.onclick=async()=>{p.prompt();const r=await p.userChoice;s.textContent=r.outcome==='accepted'?'Installing. Stay on this page for a minute, then look at the icon.':'Cancelled.'};
+addEventListener('appinstalled',()=>{go.disabled=true;s.textContent='Chrome says it is installed. A proper app has no Chrome badge on its icon.'});
+</script>
+</body>
+</html>

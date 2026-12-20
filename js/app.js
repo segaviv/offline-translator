@@ -580,10 +580,9 @@ for (const [id, key, group, stop] of [['opt-speech', 'speech', 'speech', stopSpe
   };
 
 // ---------- Installing and updating ----------
-let installPrompt;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; $('install').hidden = false; });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); $('install').hidden = false; });
 addEventListener('appinstalled', () => { $('install').hidden = true; });
-$('install').onclick = () => installPrompt?.prompt();
+$('install').onclick = () => { location.href = new URL('install.html', ROOT).href; };
 
 async function startServiceWorker() {
   if (!('serviceWorker' in navigator)) return;

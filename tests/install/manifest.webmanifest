@@ -1,0 +1,13 @@
+{
+  "name": "Install Test",
+  "short_name": "Install Test",
+  "description": "A tiny app that checks whether installing works.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1f4fa",
+  "theme_color": "#2f3fa8",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
