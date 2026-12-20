@@ -30,7 +30,7 @@ The only change to any model: Whisper's encoder accepts clips shorter than 30 se
 node tools/add-language.mjs fr French Français Parlez "J'écoute" fr-FR
 ```
 
-This fetches Mozilla's models to and from English, checks them, and updates the app. Pairs without a direct model go through English. Whisper already covers the language. The photo models read Latin-script languages, Chinese and Japanese, though not Cyrillic, Arabic and others.
+This fetches Mozilla's models to and from English, checks them, and updates the app. Pairs without a direct model go through English. Whisper already covers the language. The photo models read Latin-script languages and Chinese (the Accurate one also Japanese), but not Cyrillic, Arabic, Korean and others.
 
 ## Develop
 
