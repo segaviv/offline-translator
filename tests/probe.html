@@ -1,13 +1,16 @@
 <!doctype html><meta charset="utf-8"><title>Probe</title><pre id="o">running</pre><script type="module">
 const o=document.getElementById('o'),log=(...a)=>o.textContent+='\n'+a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ');
-const B='https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/';
-try{
- const r=await fetch(B+'db/models.json');log('json',r.status,[...r.headers]);const d=await r.json();
- log('isolated',self.crossOriginIsolated,Object.keys(d));
- log('SAMPLE',d.models['nl-en'][0].files);log('SAMPLE ja',d.models['en-ja'][0].files);
- for(const [p,v] of Object.entries(d.models))log(p,v.map(m=>[m.architecture,m.releaseStatus,Object.keys(m.files).join('+'),Math.round((m.files.model?.uncompressedSize||0)/1e6),m.metrics?.flores200Plus?.comet22??'' ].join('/')).join(' ; '));
- const f=Object.values(d.models['nl-en'][0].files);
- for(const x of f){const t=performance.now(),q=await fetch(B+x.path),b=new Uint8Array(await q.arrayBuffer());log(x.path.split('/').pop(),q.status,q.type,'bytes',b.length,'magic',[...b.slice(0,2)],[...q.headers],Math.round(performance.now()-t)+'ms')}
- log('DONE');
-}catch(e){log('FAIL',String(e))}
+const tryit=async(n,f)=>{try{await f()}catch(e){log('FAIL',n,String(e))}};
+const dl=async(n,u)=>tryit(n,async()=>{const t=performance.now(),q=await fetch(u),b=new Uint8Array(await q.arrayBuffer());log('OK',n,q.status,'bytes',b.length,'magic',[...b.slice(0,4)],[...q.headers],Math.round(performance.now()-t)+'ms')});
+await dl('jsdelivr part','https://cdn.jsdelivr.net/npm/@langle/mt-fr-en@2026.1125.0/model.fren.intgemm.alphas.bin.1');
+await dl('jsdelivr manifest','https://cdn.jsdelivr.net/npm/@langle/mt-fr-en@2026.1125.0/manifest.json');
+await dl('unpkg part','https://unpkg.com/@langle/mt-fr-en@2026.1125.0/model.fren.intgemm.alphas.bin.1');
+for(const c of ['translations-models','translations-models-v2'])await tryit(c,async()=>{
+ const r=await fetch(`https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/${c}/records`);const d=(await r.json()).data;
+ log('RS',c,r.status,d.length);const s=d.filter(x=>/nl/.test([x.fromLang,x.toLang,x.sourceLanguage,x.targetLanguage].join()));log('sample',s.slice(0,3));
+ const m={};for(const x of d){const k=(x.fromLang||x.sourceLanguage)+'-'+(x.toLang||x.targetLanguage);(m[k]??=[]).push((x.fileType||'?')+':'+(x.version||'')+':'+Math.round((x.attachment?.size||0)/1e5)/10+(x.filter_expression?'!':'')+(x.architecture?'@'+x.architecture:''))}
+ log(Object.entries(m).map(([k,v])=>k+' '+v.join(' ')).join('\n'));
+ const a=s.find(x=>x.fileType==='vocab')||s[0];await dl(c+' file','https://firefox-settings-attachments.cdn.mozilla.net/'+a.attachment.location);
+});
+log('DONE');
 </script>
