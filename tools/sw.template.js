@@ -31,7 +31,6 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const shell = await caches.open(CACHE);
     const hit = (await shell.match(e.request, { ignoreSearch: true }))
-      || (e.request.mode === 'navigate' && (await shell.match('./')))
       || (await (await caches.open(MODELS)).match(e.request, { ignoreSearch: !url.search }));
     return isolated(hit || (await fetch(e.request)));
   })());
