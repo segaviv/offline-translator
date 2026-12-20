@@ -28,6 +28,8 @@ function isolated(res) {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
+  // Leave what Android packages (manifest and icons) to the plain network.
+  if (/\.webmanifest$|\/icons\/.*\.png$/.test(url.pathname)) return;
   e.respondWith((async () => {
     const shell = await caches.open(CACHE);
     const hit = (await shell.match(e.request, { ignoreSearch: true }))

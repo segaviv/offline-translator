@@ -548,6 +548,8 @@ async function openSettings() {
   $('opt-speech').value = S.speech; $('opt-ocr').value = S.ocr; $('opt-speak').checked = S.speak;
   $('threads').textContent = S.threads;
   $('about').textContent = 'Nothing you type, say or photograph leaves this phone. Translation by Mozilla, voice by OpenAI Whisper, photo reading by PaddleOCR.';
+  const shell = (await caches.keys()).filter((k) => k.startsWith('ot-shell-')).map((k) => k.slice(9));
+  $('about').textContent += ` Version ${shell[0] || 'online'}.`;
   if (!downloading && !busy) setStatus('');
   await drawPacks();
   if (!$('settings').open) $('settings').showModal();
