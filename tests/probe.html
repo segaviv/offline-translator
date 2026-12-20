@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Probe</title><pre id="o">running</pre><script type="module">
+const o=document.getElementById('o'),log=(...a)=>o.textContent+='\n'+a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ');
+const B='https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/';
+try{
+ const r=await fetch(B+'db/models.json');log('json',r.status,[...r.headers]);const d=await r.json();
+ log('isolated',self.crossOriginIsolated,Object.keys(d));
+ log('SAMPLE',d.models['nl-en'][0].files);log('SAMPLE ja',d.models['en-ja'][0].files);
+ for(const [p,v] of Object.entries(d.models))log(p,v.map(m=>[m.architecture,m.releaseStatus,Object.keys(m.files).join('+'),Math.round((m.files.model?.uncompressedSize||0)/1e6),m.metrics?.flores200Plus?.comet22??'' ].join('/')).join(' ; '));
+ const f=Object.values(d.models['nl-en'][0].files);
+ for(const x of f){const t=performance.now(),q=await fetch(B+x.path),b=new Uint8Array(await q.arrayBuffer());log(x.path.split('/').pop(),q.status,q.type,'bytes',b.length,'magic',[...b.slice(0,2)],[...q.headers],Math.round(performance.now()-t)+'ms')}
+ log('DONE');
+}catch(e){log('FAIL',String(e))}
+</script>
