@@ -1,5 +1,5 @@
 {
-  "id": "./", "start_url": "./", "scope": "./",
+  "start_url": "./", "scope": "./",
   "name": "Offline Translator", "short_name": "Translator",
   "description": "Translate text, speech and photos on your phone, without a connection.",
   "display": "standalone", "background_color": "#f1f4fa", "theme_color": "#f1f4fa",
